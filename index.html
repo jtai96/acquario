@@ -15,7 +15,7 @@
   .tool.active{opacity:1;filter:drop-shadow(0 0 6px #ffe65a)}
   .tool.pulse{animation:pulse 1.6s infinite}
   @keyframes pulse{50%{transform:scale(1.12);opacity:1}}
-  #pencil{top:16px} #spongeBtn{top:84px} #moveBtn{top:152px}
+  #pencil{top:16px} #spongeBtn{top:84px} #moveBtn{top:152px} #oceanBtn{top:220px}
   .orn{display:grid;grid-template-columns:repeat(6,1fr);gap:4px}
   .orn button{background:#1a2c4c;border:1px solid #3c6496;padding:2px;cursor:pointer;height:34px}
   .orn button:hover{background:#28467a}
@@ -65,10 +65,11 @@
 <button class="tool" id="pencil" title="Opzioni (tasto O)"><canvas id="pc" width="20" height="20"></canvas></button>
 <button class="tool" id="spongeBtn" title="Spugna: pulisci il vetro (tasto S)"><canvas id="sc" width="20" height="20"></canvas></button>
 <button class="tool" id="moveBtn" title="Sposta oggetti (tasto M)"><canvas id="mc" width="20" height="20"></canvas></button>
+<button class="tool" id="oceanBtn" title="Oceano 3D (tasto 3)" aria-label="Apri l'oceano 3D"><canvas id="oc" width="20" height="20"></canvas></button>
 
 <div id="panel">
   <div class="head"><b>ACQUARIO PIXEL</b><span id="clock">opzioni</span><button id="x" title="Chiudi (Esc)">✕</button></div>
-  <div class="tabs"><button id="tabDolce">🌿 Acqua dolce</button><button id="tabMarino">🪸 Marino</button></div>
+  <div class="tabs"><button id="tabDolce">🌿 Acqua dolce</button><button id="tabMarino">🪸 Marino</button><button id="tabOcean" title="Vasca oceanica 3D in scala reale (tasto 3)">🌊 Oceano 3D</button></div>
   <div class="cols">
     <section>
       <h3>AMBIENTE</h3>
@@ -119,10 +120,11 @@
       <button class="b" id="fs">Schermo intero (F)</button>
     </section>
   </div>
-  <p class="hint">Tasti: <b>O</b> opzioni · <b>S</b> spugna · <b>M</b> sposta oggetti · <b>F</b> schermo intero · <b>Esc</b> chiudi · clic sull'acqua = cibo.<br>
+  <p class="hint">Tasti: <b>O</b> opzioni · <b>S</b> spugna · <b>M</b> sposta oggetti · <b>3</b> oceano 3D · <b>F</b> schermo intero · <b>Esc</b> chiudi · clic sull'acqua = cibo.<br>
   Con i pulsanti nascosti: <b>O</b> o doppio clic in alto a destra riapre le opzioni.</p>
 </div>
 <div id="toast"></div>
+<script src="ocean3d.js"></script>
 <script>
 'use strict';
 // =====================================================================
@@ -1103,6 +1105,14 @@ const HAND = [                         // 14x14: mano aperta (sposta oggetti)
   '......oo......', '...oooyyo.....', '..oyyoyyooo...', '..oyyoyyoyyo..', '..oyyoyyoyyoo.', '.ooyyoyyoyyoyo', 'oyoyyoyyoyyoyo',
   'oyyyyyyyyyyyyo', 'oyyyyyyyyyyyyo', '.oyyyyyyyyyyYo', '.oyyyyyyyyyYYo', '..oyyyyyyyYYo.', '...oYYYYYYYo..', '....ooooooo...'];
 const HAND_COL = { o: '#2a1a10', y: '#f5c9a0', Y: '#d39a6e' };
+const ORCA = [                         // 14x12: orca sulle onde (oceano 3D)
+  '......o.......', '.....oko....o.', '..oooookooooko', '.okkkkkkkkkko.', 'okWWkkkkkkkko.', 'okkkkkkkkkkko.',
+  '.oWWWWWWkkko.o', '..oooooooooo..', '..............', 'bb..bbb..bbb..', '.bbbb.bbbb.bbb'];
+const ORCA_COL = { o: '#0a0a14', k: '#232838', W: '#f1f4f5', b: '#6ed2ff' };
+function drawOceanIcon(cv) {
+  const g = cv.getContext('2d'); drawBox(g);
+  for (let y = 0; y < ORCA.length; y++) for (let x = 0; x < ORCA[y].length; x++) { const c = ORCA[y][x]; if (c === '.') continue; g.fillStyle = ORCA_COL[c]; g.fillRect(3 + x, 4 + y, 1, 1); }
+}
 function drawHandIcon(cv) {
   const g = cv.getContext('2d'); drawBox(g);
   for (let y = 0; y < HAND.length; y++) for (let x = 0; x < HAND[y].length; x++) { const c = HAND[y][x]; if (c === '.') continue; g.fillStyle = HAND_COL[c]; g.fillRect(3 + x, 3 + y, 1, 1); }
@@ -1113,7 +1123,7 @@ function drawHandIcon(cv) {
 // =====================================================================
 const cv = document.getElementById('c'), ctx = cv.getContext('2d');
 const $ = id => document.getElementById(id);
-const pencil = $('pencil'), spongeBtn = $('spongeBtn'), moveBtn = $('moveBtn'), panel = $('panel'), toastEl = $('toast');
+const pencil = $('pencil'), spongeBtn = $('spongeBtn'), moveBtn = $('moveBtn'), oceanBtn = $('oceanBtn'), panel = $('panel'), toastEl = $('toast');
 let tank = null, viewScale = 1, LW = 0, LH = 0;
 
 function fit() {
@@ -1233,6 +1243,7 @@ function drawSpongeCursor(g) {
 let last = 0, uiT = 0;
 function frame(now) {
   requestAnimationFrame(frame);
+  if (window.Ocean3D && Ocean3D.isOpen) { last = 0; return; }
   if (now - last < 1000 / cfg.fps - 2) return;
   const dt = last ? (now - last) / 1000 : 0.016; last = now;
   tank.update(dt); tank.draw(ctx); drawMoveOverlay(ctx); drawSpongeCursor(ctx);
@@ -1254,7 +1265,7 @@ function toast(msg) { toastEl.textContent = msg; toastEl.classList.add('on'); cl
 let hideTimer = 0, awake = false;
 function applyTools() {
   const show = cfg.pencil === 'always' || (cfg.pencil === 'hover' && awake) || panel.classList.contains('open');
-  pencil.classList.toggle('hidden', !show); spongeBtn.classList.toggle('hidden', !show && !spongeOn); moveBtn.classList.toggle('hidden', !show && !moveOn);
+  pencil.classList.toggle('hidden', !show); spongeBtn.classList.toggle('hidden', !show && !spongeOn); moveBtn.classList.toggle('hidden', !show && !moveOn); oceanBtn.classList.toggle('hidden', !show);
 }
 function wake() {
   if (cfg.pencil !== 'hover') return;
@@ -1271,6 +1282,7 @@ function openPanel(open) {
 function buildPanel() {
   $('tabDolce').onclick = () => switchTank('dolce');
   $('tabMarino').onclick = () => switchTank('marino');
+  $('tabOcean').onclick = openOcean;
   const num = (id, get, set, min, max, after) => {
     const el = $(id); el.value = get();
     el.oninput = () => { const v = parseInt(el.value, 10); if (isNaN(v)) return; set(clamp(v, min, max)); save(); if (after) after(); };
@@ -1351,6 +1363,9 @@ function toggleFullscreen() { try { if (!document.fullscreenElement) document.do
 pencil.onclick = e => { e.stopPropagation(); Sound.start(); openPanel(); };
 spongeBtn.onclick = e => { e.stopPropagation(); Sound.start(); setSponge(!spongeOn); };
 moveBtn.onclick = e => { e.stopPropagation(); Sound.start(); setMove(!moveOn); };
+oceanBtn.onclick = e => { e.stopPropagation(); openOcean(); };
+function openOcean() { if (!window.Ocean3D) return; openPanel(false); if (spongeOn) setSponge(false); if (moveOn) setMove(false); tank.glass.save(); Ocean3D.open(); }
+window.onOcean3DClose = () => { fit(); applyTools(); };
 function toLogical(e) { return { x: e.clientX / viewScale, y: e.clientY / viewScale }; }
 cv.addEventListener('pointerdown', e => {
   Sound.start();
@@ -1373,6 +1388,8 @@ cv.addEventListener('dblclick', e => { if (e.clientX > innerWidth - 140 && e.cli
 addEventListener('pointermove', wake);
 addEventListener('keydown', e => {
   if (e.target && e.target.tagName === 'INPUT') return;
+  if (window.Ocean3D && Ocean3D.isOpen) { if (e.key === 'Escape' || e.key === '3') Ocean3D.close(); return; }
+  if (e.key === '3') { openOcean(); return; }
   Sound.start();
   const k = e.key.toLowerCase();
   if (k === 'o') openPanel(); else if (k === 'f') toggleFullscreen(); else if (k === 's') setSponge(!spongeOn);
@@ -1385,10 +1402,11 @@ addEventListener('pagehide', () => tank && tank.glass.save());
 document.addEventListener('visibilitychange', () => { if (document.hidden && tank) tank.glass.save(); });
 
 loadAssets().then(() => {
-  drawPencil($('pc')); drawSpongeIcon($('sc')); drawHandIcon($('mc'));
+  drawPencil($('pc')); drawSpongeIcon($('sc')); drawHandIcon($('mc')); drawOceanIcon($('oc'));
   fit(); buildPanel(); applyTools(); updateUi();
   requestAnimationFrame(frame);
   window.__tank = tank;
+  if (location.hash === '#oceano3d') openOcean();
 });
 </script>
 </body>
