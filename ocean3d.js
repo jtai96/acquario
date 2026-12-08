@@ -31,7 +31,7 @@ const SPECIES = {
     tailTxt: 'su e giù (cetaceo)', chip: '3,4 m',
     fact: 'È il delfino dei documentari: vive in gruppi, si riconosce con fischi personali e dorme tenendo sveglia metà del cervello alla volta.' },
   // generato con Meshy 6 (via Higgsfield): nasce "in piedi" con la pancia verso +z, lo sdraio
-  manta: { file: 'manta', count: 1, L: 3.4, speed: 1.8, mode: 3, amp: 0.15, freq: 0.3, rotX: Math.PI / 2, textured: true, backColor: 0x262e38, chipName: 'Manta',
+  manta: { file: 'manta', count: 1, L: 5.2, speed: 1.8, mode: 3, amp: 0.15, freq: 0.3, textured: true, chipName: 'Manta',
     name: 'Manta oceanica', latin: 'Mobula birostris', real: 'apertura alare 4,5–7 m, fino a 2 t', speedTxt: 'crociera 5 km/h, fino a 24 km/h',
     tailTxt: '"vola" battendo le pinne pettorali', chip: '5,5 m',
     fact: 'È la razza più grande del mondo e ha il cervello più grande, in proporzione, tra tutti i pesci. Filtra il plancton nuotando a bocca spalancata, e le macchie sulla pancia sono diverse per ogni individuo, come un’impronta digitale.' },
