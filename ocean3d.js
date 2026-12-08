@@ -26,16 +26,25 @@ const SPECIES = {
     name: 'Squalo bianco', latin: 'Carcharodon carcharias', real: '4,5–6 m, fino a 2 t', speedTxt: 'scatti fino a 40 km/h',
     tailTxt: 'da lato a lato (pesce)', chip: '5,5 m',
     fact: 'A differenza di orche e delfini muove la coda da lato a lato. Ha circa 300 denti seghettati in più file e li rinnova per tutta la vita.' },
-  dolphin: { file: 'dolphin', count: 2, L: 3.4, speed: 3.9, mode: 1, amp: 0.06,
+  dolphin: { file: 'dolphin', count: 2, L: 3.4, speed: 3.9, mode: 1, amp: 0.06, chipName: 'Tursiopi',
     name: 'Tursiope', latin: 'Tursiops truncatus', real: '2–4 m, 150–650 kg', speedTxt: 'fino a 35 km/h',
     tailTxt: 'su e giù (cetaceo)', chip: '3,4 m',
     fact: 'È il delfino dei documentari: vive in gruppi, si riconosce con fischi personali e dorme tenendo sveglia metà del cervello alla volta.' },
-  turtle: { file: 'turtle', count: 2, L: 1.3, speed: 1.1, mode: 2, amp: 0.4,
+  // generato con Meshy 6 (via Higgsfield): nasce "in piedi" con la pancia verso +z, lo sdraio
+  manta: { file: 'manta', count: 1, L: 3.4, speed: 1.8, mode: 3, amp: 0.15, freq: 0.3, rotX: Math.PI / 2, textured: true, backColor: 0x262e38, chipName: 'Manta',
+    name: 'Manta oceanica', latin: 'Mobula birostris', real: 'apertura alare 4,5–7 m, fino a 2 t', speedTxt: 'crociera 5 km/h, fino a 24 km/h',
+    tailTxt: '"vola" battendo le pinne pettorali', chip: '5,5 m',
+    fact: 'È la razza più grande del mondo e ha il cervello più grande, in proporzione, tra tutti i pesci. Filtra il plancton nuotando a bocca spalancata, e le macchie sulla pancia sono diverse per ogni individuo, come un’impronta digitale.' },
+  turtle: { file: 'turtle', count: 2, L: 1.3, speed: 1.1, mode: 2, amp: 0.4, freq: 0.45, chipName: 'Tartarughe',
     name: 'Tartaruga verde', latin: 'Chelonia mydas', real: '1–1,5 m, fino a 200 kg', speedTxt: 'crociera 3 km/h, scatti fino a 35 km/h',
     tailTxt: 'rema con le pinne anteriori', chip: '1,3 m',
-    fact: 'Si chiama "verde" per il grasso sotto il carapace, colorato dalle alghe e dalle fanerogame che mangia da adulta. Torna a deporre le uova sulla spiaggia dove è nata.' }
+    fact: 'Si chiama "verde" per il grasso sotto il carapace, colorato dalle alghe e dalle fanerogame che mangia da adulta. Torna a deporre le uova sulla spiaggia dove è nata.' },
+  jellyfish: { file: 'jellyfish', count: 5, L: 1.5, speed: 0.35, mode: 4, amp: 0.12, freq: 0.35, drift: true, textured: true, glass: true, chipName: 'Meduse',
+    name: 'Medusa di Nomura', latin: 'Nemopilema nomurai', real: 'campana fino a 2 m, fino a 200 kg', speedTxt: 'si lascia portare dalle correnti',
+    tailTxt: 'pulsa contraendo la campana', chip: '1,5 m',
+    fact: 'È una delle meduse più grandi del mondo. Non ha cervello né cuore, è fatta per il 95% d’acqua e si sposta a scatti contraendo la campana, lasciandosi poi portare dalle correnti.' }
 };
-const ORDER = ['humpback', 'orca', 'shark', 'dolphin', 'turtle'];
+const ORDER = ['humpback', 'orca', 'shark', 'manta', 'dolphin', 'turtle', 'jellyfish'];
 
 const CSS = `
 #o3d{position:fixed;inset:0;z-index:20;background:#04121f;color:#e6f0ff;font:14px "Segoe UI",system-ui,sans-serif;display:none;touch-action:none}
@@ -87,7 +96,7 @@ function makeDom() {
   root = document.createElement('div'); root.id = 'o3d';
   root.setAttribute('role', 'dialog'); root.setAttribute('aria-label', 'Oceano 3D');
   root.innerHTML = `
-    <canvas aria-label="Vasca oceanica 3D con megattera, orca, squalo bianco, tursiopi e tartarughe verdi"></canvas>
+    <canvas aria-label="Vasca oceanica 3D con megattera, orca, squalo bianco, manta, tursiopi, tartarughe verdi e meduse"></canvas>
     <div class="hud ttl"><b>OCEANO 3D</b><span>Trascina per ruotare · rotella o pizzico per lo zoom · scegli un animale da seguire</span></div>
     <button type="button" class="hud back" title="Torna all'acquario pixel (Esc)">◀ Acquario Pixel</button>
     <aside class="hud card" hidden><h2></h2><i></i>
@@ -103,7 +112,7 @@ function makeDom() {
     dock.appendChild(b);
   };
   mkChip('-1', 'Vista libera');
-  for (const k of ORDER) mkChip(k, SPECIES[k].name === 'Tursiope' ? 'Tursiopi' : SPECIES[k].name === 'Tartaruga verde' ? 'Tartarughe' : SPECIES[k].name, SPECIES[k].chip);
+  for (const k of ORDER) mkChip(k, SPECIES[k].chipName || SPECIES[k].name, SPECIES[k].chip);
   $('.back').onclick = () => close();
 }
 
@@ -284,12 +293,28 @@ async function build() {
   const loader = new THREE.GLTFLoader();
   const files = [...new Set(ORDER.map(k => SPECIES[k].file))];
   let done = 0;
-  const geos = {};
+  const geos = {}, maps = {};
   await Promise.all(files.map(f => new Promise((ok, ko) => loader.load('models/' + f + '.glb', (g) => {
     let mesh = null; g.scene.traverse(o => { if (o.isMesh && !mesh) mesh = o; });
-    const geo = mesh.geometry;
+    // stessa forma per tutti: muso verso +z, centrato, lunghezza 1 lungo z (poi si scala ai metri veri)
+    g.scene.updateMatrixWorld(true);
+    const geo = mesh.geometry.clone(); geo.applyMatrix4(mesh.matrixWorld);
+    const sp = SPECIES[ORDER.find(k => SPECIES[k].file === f)];
+    if (sp.rotX) geo.rotateX(sp.rotX);
+    geo.computeBoundingBox();
+    const bb = geo.boundingBox, c = bb.getCenter(new THREE.Vector3()), len = bb.max.z - bb.min.z;
+    geo.translate(-c.x, -c.y, -c.z); geo.scale(1 / len, 1 / len, 1 / len);
     if (!geo.attributes.normal) geo.computeVertexNormals();
+    if (sp.backColor) {               // dorso scuro e pancia chiara (la texture generata è tutta chiara)
+      const n = geo.attributes.normal, col = new Float32Array(n.count * 3), dark = new THREE.Color(sp.backColor);
+      for (let i = 0; i < n.count; i++) {
+        const t = THREE.MathUtils.smoothstep(n.getY(i), -0.15, 0.35);
+        col[i * 3] = 1 + (dark.r - 1) * t; col[i * 3 + 1] = 1 + (dark.g - 1) * t; col[i * 3 + 2] = 1 + (dark.b - 1) * t;
+      }
+      geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    }
     geos[f] = geo;
+    maps[f] = mesh.material && mesh.material.map || null;
     progress(0.32 + 0.6 * (++done) / files.length);
     ok();
   }, undefined, () => ko(new Error('non trovo il modello ' + f + '.glb'))))));
@@ -298,7 +323,11 @@ async function build() {
   // s = 0 al muso, 1 alla coda; la coda si piega di più. Per la tartaruga muove le pinne.
   function swimMaterial(sp) {
     const u = { uPhase: { value: 0 }, uAmp: { value: sp.amp }, uMode: { value: sp.mode } };
-    const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.05 });
+    const map = maps[sp.file];
+    const m = map
+      ? new THREE.MeshStandardMaterial({ map, vertexColors: !!sp.backColor, roughness: sp.glass ? 0.2 : 0.5, metalness: 0.02, side: THREE.DoubleSide })
+      : new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.05 });
+    if (sp.glass) Object.assign(m, { transparent: true, opacity: 0.78, depthWrite: false, emissive: new THREE.Color(0x6fa8d8), emissiveMap: map, emissiveIntensity: 0.35 });
     m.onBeforeCompile = (sh) => {
       Object.assign(sh.uniforms, u);
       // Tartaruga: modello rigido, niente pieghe morbide. Ogni pinna anteriore è un'ala con 2 nodi
@@ -309,7 +338,7 @@ async function build() {
         const vec2 SHOULDER = vec2(0.24, -0.02), ELBOW = vec2(0.40, -0.02), HIP = vec2(0.06, -0.02);
         // 0 = corpo, 1 = braccio, 2 = pala, 3 = pinna posteriore
         float flipSeg(vec3 p) {
-          if (uMode < 1.5) return 0.0;
+          if (abs(uMode - 2.0) > 0.5) return 0.0;   // solo la tartaruga
           float ax = abs(p.x);
           if (length(vec2(p.x / 0.31, (p.z + 0.03) / 0.33)) < 1.0) return 0.0;  // dentro il carapace
           if (ax > ELBOW.x) return 2.0;
@@ -341,6 +370,18 @@ async function build() {
           float k = max(0.0, s - 0.22) / 0.78;
           float d = uAmp * k * k * sin(6.2832 * 0.85 * s - uPhase);
           if (uMode < 0.5) transformed.x += d; else transformed.y += d;
+        } else if (uMode > 3.5) {
+          // medusa: la campana si stringe e si allunga a ogni pulsazione, i tentacoli ondeggiano sotto
+          float bell = smoothstep(0.2, 0.45, position.y), pulse = sin(uPhase);
+          transformed.xz *= 1.0 - uAmp * pulse * bell;
+          transformed.y += uAmp * 0.6 * pulse * bell * (position.y - 0.2);
+          float hang = smoothstep(0.3, -0.9, position.y);
+          transformed.x += hang * hang * 0.08 * sin(uPhase * 0.5 - position.y * 4.0);
+          transformed.z += hang * hang * 0.08 * cos(uPhase * 0.43 - position.y * 3.5);
+        } else if (uMode > 2.5) {
+          // manta: le ali battono come onde che scorrono dal muso verso la coda, le punte si muovono di più
+          float w = max(0.0, abs(position.x) - 0.12);
+          transformed.y += uAmp * w * w * 4.0 * sin(uPhase - s * 2.2);
         } else if (seg > 0.0) {
           vec2 q = flipMove(vec2(sg * transformed.x, transformed.y), seg);
           transformed.xy = vec2(sg * q.x, q.y);
@@ -357,7 +398,7 @@ async function build() {
       const { m, u } = swimMaterial(sp);
       const mesh = new THREE.Mesh(geos[sp.file], m);
       mesh.scale.setScalar(sp.L);
-      mesh.castShadow = true;
+      mesh.castShadow = !sp.glass;
       const group = new THREE.Group(); group.add(mesh); scene.add(group);
       animals.push({ key, sp, L: sp.L, group, mesh, u, phase: Math.random() * 6, speed: sp.speed * (0.9 + Math.random() * 0.2),
         pos: new THREE.Vector3(), vel: new THREE.Vector3(), target: new THREE.Vector3(), timer: 0, roll: 0 });
@@ -365,7 +406,7 @@ async function build() {
   }
   const bounds = (a) => ({
     x: TW / 2 - a.L * 0.62 - 0.5, z: TD / 2 - a.L * 0.62 - 0.5,
-    yMin: 3 + a.L * 0.18, yMax: SURF - 1.2 - a.L * 0.15
+    yMin: a.sp.drift ? 6 : 3 + a.L * 0.18, yMax: SURF - 1.2 - a.L * (a.sp.drift ? 0.6 : 0.15)
   });
   function pickTarget(a) {
     const b = bounds(a);
@@ -380,6 +421,7 @@ async function build() {
   animals.forEach((a, i) => {
     const b = bounds(a);
     a.pos.set(-24 + i * 7, b.yMin + (b.yMax - b.yMin) * ((i * 0.37) % 1), (i % 2 ? 1 : -1) * (2 + i));
+    if (a.sp.drift) a.pos.set((Math.random() * 2 - 1) * b.x, b.yMin + Math.random() * (b.yMax - b.yMin), (Math.random() * 2 - 1) * b.z);
     a.pos.x = Math.max(-b.x, Math.min(b.x, a.pos.x)); a.pos.z = Math.max(-b.z, Math.min(b.z, a.pos.z));
     a.vel.set(i % 2 ? -1 : 1, 0, 0.3).setLength(a.speed);
     pickTarget(a);
@@ -388,8 +430,28 @@ async function build() {
   });
 
   const dummy = new THREE.Object3D(), tmp2 = new THREE.Vector3(), desired = new THREE.Vector3(), prevFwd = new THREE.Vector3();
+  function updateJelly(a, dt, b) {
+    // la medusa non "nuota": a ogni contrazione dà una spinta verso l'alto, poi scende piano e va con la corrente
+    a.timer -= dt;
+    if (a.timer < 0) pickTarget(a);
+    a.phase += dt * Math.PI * 2 * a.sp.freq;
+    a.u.uPhase.value = a.phase;
+    const push = Math.max(0, Math.sin(a.phase - 0.6));
+    desired.subVectors(a.target, a.pos); desired.y = 0;
+    if (desired.lengthSq() > 0.01) desired.setLength(a.speed);
+    a.vel.x += (desired.x - a.vel.x) * dt * 0.3; a.vel.z += (desired.z - a.vel.z) * dt * 0.3;
+    a.vel.y = push * 0.7 - 0.18 + (a.target.y - a.pos.y) * 0.02;
+    a.pos.addScaledVector(a.vel, dt);
+    a.pos.x = Math.max(-b.x, Math.min(b.x, a.pos.x));
+    a.pos.z = Math.max(-b.z, Math.min(b.z, a.pos.z));
+    a.pos.y = Math.max(b.yMin, Math.min(b.yMax, a.pos.y));
+    a.group.position.copy(a.pos);
+    a.spin = (a.spin || 0) + dt * 0.05;
+    a.group.rotation.set(a.vel.z * 0.35, a.spin, -a.vel.x * 0.35);
+  }
   function updateAnimal(a, dt) {
     const b = bounds(a);
+    if (a.sp.drift) return updateJelly(a, dt, b);
     a.timer -= dt;
     if (a.timer < 0 || a.pos.distanceTo(a.target) < a.L * 0.8 + 1) pickTarget(a);
     desired.subVectors(a.target, a.pos); desired.y *= 0.45;
@@ -419,7 +481,7 @@ async function build() {
     a.roll = Math.max(-0.45, Math.min(0.45, a.roll));
     dummy.position.copy(a.pos); dummy.lookAt(tmp.copy(a.pos).add(a.vel)); dummy.rotateZ(a.roll);
     a.group.quaternion.slerp(dummy.quaternion, Math.min(1, dt * 2));
-    a.phase += dt * Math.PI * 2 * (a.sp.mode === 2 ? 0.45 : a.speed / (a.L * 0.75));
+    a.phase += dt * Math.PI * 2 * (a.sp.freq || a.speed / (a.L * 0.75));
     a.u.uPhase.value = a.phase;
     if (a.sp.mode === 2) a.mesh.position.y = Math.sin(a.phase) * 0.03; // la tartaruga sale e scende a ogni bracciata
   }
@@ -442,7 +504,7 @@ async function build() {
       desired.copy(center).add(f.off).sub(f.p);
       f.v.addScaledVector(desired, dt * 1.2);
       for (const a of animals) {        // scappano dai predatori (e si scostano dagli altri)
-        if (a.key === 'turtle') continue;
+        if (a.key === 'turtle' || a.sp.drift) continue;
         tmp.subVectors(f.p, a.pos);
         const d = tmp.length(), r = a.L * 0.7 + 3;
         if (d < r) f.v.addScaledVector(tmp.normalize(), (r - d) * 9 * dt);
