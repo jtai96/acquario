@@ -44,7 +44,9 @@ const SPECIES = {
     tailTxt: 'pulsa contraendo la campana', chip: '1,5 m',
     fact: 'È una delle meduse più grandi del mondo. Non ha cervello né cuore, è fatta per il 95% d’acqua e si sposta a scatti contraendo la campana, lasciandosi poi portare dalle correnti.' }
 };
-const MODELS_V = 2;   // cambiala quando sostituisci un file in models/, così il browser non usa la copia vecchia
+const MODELS_V = 4;   // cambiala quando sostituisci un file in models/, così il browser non usa la copia vecchia
+// Decorazioni fatte con Higgsfield (stile low-poly): ciuffi di alghe e pesciolini gialli del banco.
+const DECOR = { seaweed: {}, fish: {} };
 const ORDER = ['humpback', 'orca', 'shark', 'manta', 'dolphin', 'turtle', 'jellyfish'];
 
 const CSS = `
@@ -228,27 +230,6 @@ async function build() {
   rock(-25, -12, 3.6, 0.8); rock(-21.5, -14, 2.4, 1.1); rock(22, -12.5, 4.2, 0.7); rock(27, -9, 2, 0.9);
   rock(6, -14, 2.7, 1.3); rock(-6, -14.5, 1.7, 1); rock(13, 12, 1.4, 0.7); rock(-15, 13, 1.1, 0.8); rock(-2, 10, 0.8, 0.7);
 
-  // ---------- alghe ----------
-  const kelp = [];
-  const kelpMats = [new THREE.MeshStandardMaterial({ color: 0x3f8f52, roughness: 0.7, side: THREE.DoubleSide }),
-    new THREE.MeshStandardMaterial({ color: 0x6b8f2f, roughness: 0.7, side: THREE.DoubleSide })];
-  const KN = MOBILE ? 26 : 40;
-  for (let i = 0; i < KN; i++) {
-    const x = -TW / 2 + 2 + (i / (KN - 1)) * (TW - 4) + (Math.random() - 0.5) * 2;
-    const z = -TD / 2 + 1 + Math.random() * 4.5;
-    const h = 9 + Math.random() * 12;
-    const g = new THREE.PlaneGeometry(1.1, h, 1, MOBILE ? 18 : 30);
-    g.translate(0, h / 2, 0);
-    const p = g.attributes.position;
-    for (let j = 0; j < p.count; j++) { const y = p.getY(j); p.setX(j, p.getX(j) * (1 - 0.55 * y / h)); }
-    const m = new THREE.Mesh(g, kelpMats[i % 3 ? 0 : 1]);
-    m.position.set(x, sandH(x, z) - 0.2, z);
-    m.rotation.y = Math.random() * Math.PI;
-    m.castShadow = !MOBILE;
-    scene.add(m);
-    kelp.push({ g, base: Float32Array.from(p.array), h, ph: Math.random() * 6 });
-  }
-
   // ---------- vasca ----------
   const water = new THREE.Mesh(new THREE.BoxGeometry(TW, TH, TD), new THREE.MeshBasicMaterial({
     color: 0x1c7396, transparent: true, opacity: 0.1, side: THREE.BackSide, depthWrite: false }));
@@ -294,7 +275,7 @@ async function build() {
   const loader = new THREE.GLTFLoader();
   const files = [...new Set(ORDER.map(k => SPECIES[k].file))];
   let done = 0;
-  const geos = {}, maps = {};
+  const geos = {}, maps = {}, decor = {};
   await Promise.all(files.map(f => new Promise((ok, ko) => loader.load('models/' + f + '.glb?v=' + MODELS_V, (g) => {
     let mesh = null; g.scene.traverse(o => { if (o.isMesh && !mesh) mesh = o; });
     // stessa forma per tutti: muso verso +z, centrato, lunghezza 1 lungo z (poi si scala ai metri veri)
@@ -316,9 +297,69 @@ async function build() {
     }
     geos[f] = geo;
     maps[f] = mesh.material && mesh.material.map || null;
-    progress(0.32 + 0.6 * (++done) / files.length);
+    progress(0.32 + 0.6 * (++done) / (files.length + 2));
     ok();
-  }, undefined, () => ko(new Error('non trovo il modello ' + f + '.glb'))))));
+  }, undefined, () => ko(new Error('non trovo il modello ' + f + '.glb'))))).concat(
+    // alghe (altezza 1, base a y = 0) e pesciolino (lunghezza 1, muso verso +z)
+    Object.keys(DECOR).map(f => new Promise((ok, ko) => loader.load('models/' + f + '.glb?v=' + MODELS_V, (g) => {
+      let mesh = null; g.scene.traverse(o => { if (o.isMesh && !mesh) mesh = o; });
+      g.scene.updateMatrixWorld(true);
+      const geo = mesh.geometry.clone(); geo.applyMatrix4(mesh.matrixWorld);
+      if (DECOR[f].rotY) geo.rotateY(DECOR[f].rotY);
+      geo.computeBoundingBox();
+      const bb = geo.boundingBox, c = bb.getCenter(new THREE.Vector3());
+      const k = 1 / (f === 'seaweed' ? bb.max.y - bb.min.y : bb.max.z - bb.min.z);
+      geo.translate(-c.x, f === 'seaweed' ? -bb.min.y : -c.y, -c.z); geo.scale(k, k, k);
+      if (!geo.attributes.normal) geo.computeVertexNormals();
+      decor[f] = { geo, map: mesh.material && mesh.material.map || null };
+      progress(0.32 + 0.6 * (++done) / (files.length + 2));
+      ok();
+    }, undefined, () => ko(new Error('non trovo il modello ' + f + '.glb')))))));
+
+  // Patch comune: aggiunge un movimento nel vertex shader (anche all'ombra, così l'ombra segue la forma).
+  const uTime = { value: 0 };
+  function wobble(mat, key, code) {
+    mat.onBeforeCompile = (sh) => {
+      sh.uniforms.uTime = uTime;
+      sh.vertexShader = 'uniform float uTime;\nattribute float aPh;\n' +
+        sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n' + code);
+    };
+    mat.customProgramCacheKey = () => key;
+    return mat;
+  }
+
+  // ---------- alghe ----------
+  const SWAY = `float fy = transformed.y * transformed.y;
+    transformed.x += sin(uTime * 0.9 + aPh + transformed.y * 3.0) * fy * 0.16;
+    transformed.z += cos(uTime * 0.7 + aPh + transformed.y * 2.2) * fy * 0.11;`;
+  const KN = MOBILE ? 16 : 26;
+  const swGeo = decor.seaweed.geo, d0 = new THREE.Object3D();
+  const swPh = new Float32Array(KN);
+  const weeds = new THREE.InstancedMesh(swGeo, wobble(new THREE.MeshStandardMaterial({
+    map: decor.seaweed.map, roughness: 0.75, side: THREE.DoubleSide }), 'sway', SWAY), KN);
+  weeds.customDepthMaterial = wobble(new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking }), 'swayDepth', SWAY);
+  for (let i = 0; i < KN; i++) {
+    let x, z;
+    if (i < KN * 0.7) {                // fila sul fondo della vasca
+      const n = Math.round(KN * 0.7);
+      x = -TW / 2 + 3 + (i / (n - 1)) * (TW - 6) + (Math.random() - 0.5) * 2.5;
+      z = -TD / 2 + 1.5 + Math.random() * 4;
+    } else {                           // qualche ciuffo sui lati
+      const side = i % 2 ? 1 : -1;
+      x = side * (TW / 2 - 2 - Math.random() * 3);
+      z = -TD / 2 + 7 + Math.random() * (TD - 12);
+    }
+    const h = 7.5 + Math.random() * 8;
+    d0.position.set(x, sandH(x, z) - 0.3, z);
+    d0.rotation.set(0, Math.random() * Math.PI * 2, 0);
+    d0.scale.setScalar(h);
+    d0.updateMatrix();
+    weeds.setMatrixAt(i, d0.matrix);
+    swPh[i] = Math.random() * 6.28;
+  }
+  swGeo.setAttribute('aPh', new THREE.InstancedBufferAttribute(swPh, 1));
+  weeds.castShadow = !MOBILE; weeds.receiveShadow = true;
+  scene.add(weeds);
 
   // Ondulazione del corpo nel vertex shader (costa niente alla CPU, va bene anche sul telefono).
   // s = 0 al muso, 1 alla coda; la coda si piega di più. Per la tartaruga muove le pinne.
@@ -489,8 +530,17 @@ async function build() {
 
   // ---------- banco di pesciolini ----------
   const FN = MOBILE ? 90 : 150;
-  const fishGeo = new THREE.ConeGeometry(0.11, 0.5, 6); fishGeo.rotateX(Math.PI / 2);
-  const school = new THREE.InstancedMesh(fishGeo, new THREE.MeshStandardMaterial({ color: 0xffc94a, roughness: 0.45, metalness: 0.25 }), FN);
+  const FISH_L = 0.6;                  // lunghezza di un pesciolino in metri
+  const fishGeo = decor.fish.geo.clone(); fishGeo.scale(FISH_L, FISH_L, FISH_L);
+  const fishPh = new Float32Array(FN);
+  for (let i = 0; i < FN; i++) fishPh[i] = Math.random() * 6.28;
+  fishGeo.setAttribute('aPh', new THREE.InstancedBufferAttribute(fishPh, 1));
+  // coda che sbatte di lato: s = 0 al muso, 1 alla coda
+  const school = new THREE.InstancedMesh(fishGeo, wobble(new THREE.MeshStandardMaterial({
+    map: decor.fish.map, roughness: 0.5, side: THREE.DoubleSide }), 'fishTail', `
+    float s = clamp(0.5 - transformed.z / ${FISH_L.toFixed(2)}, 0.0, 1.0);
+    transformed.x += ${(FISH_L * 0.12).toFixed(3)} * s * s * sin(uTime * 13.0 + aPh - s * 4.0);`), FN);
+  school.castShadow = !MOBILE;
   scene.add(school);
   const fish = [];
   for (let i = 0; i < FN; i++) {
@@ -561,15 +611,7 @@ async function build() {
     updateFish(t, dt);
     caustics[0].offset.set(t * 0.012, t * 0.007);
     caustics[1].offset.set(-t * 0.009, t * 0.011);
-    for (const k of kelp) {
-      const p = k.g.attributes.position.array;
-      for (let i = 0; i < p.length; i += 3) {
-        const y = k.base[i + 1], f = y / k.h;
-        p[i] = k.base[i] + Math.sin(t * 0.9 + k.ph + y * 0.25) * f * f * 1.6;
-        p[i + 2] = k.base[i + 2] + Math.cos(t * 0.7 + k.ph + y * 0.18) * f * f * 1.1;
-      }
-      k.g.attributes.position.needsUpdate = true;
-    }
+    uTime.value = t;                   // alghe e pesciolini si muovono nello shader
     surfT -= dt;
     if (surfT <= 0) {                  // la superficie non serve aggiornarla a ogni frame
       surfT = MOBILE ? 1 / 24 : 0;
