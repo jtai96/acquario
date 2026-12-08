@@ -44,6 +44,7 @@ const SPECIES = {
     tailTxt: 'pulsa contraendo la campana', chip: '1,5 m',
     fact: 'È una delle meduse più grandi del mondo. Non ha cervello né cuore, è fatta per il 95% d’acqua e si sposta a scatti contraendo la campana, lasciandosi poi portare dalle correnti.' }
 };
+const MODELS_V = 2;   // cambiala quando sostituisci un file in models/, così il browser non usa la copia vecchia
 const ORDER = ['humpback', 'orca', 'shark', 'manta', 'dolphin', 'turtle', 'jellyfish'];
 
 const CSS = `
@@ -294,7 +295,7 @@ async function build() {
   const files = [...new Set(ORDER.map(k => SPECIES[k].file))];
   let done = 0;
   const geos = {}, maps = {};
-  await Promise.all(files.map(f => new Promise((ok, ko) => loader.load('models/' + f + '.glb', (g) => {
+  await Promise.all(files.map(f => new Promise((ok, ko) => loader.load('models/' + f + '.glb?v=' + MODELS_V, (g) => {
     let mesh = null; g.scene.traverse(o => { if (o.isMesh && !mesh) mesh = o; });
     // stessa forma per tutti: muso verso +z, centrato, lunghezza 1 lungo z (poi si scala ai metri veri)
     g.scene.updateMatrixWorld(true);
